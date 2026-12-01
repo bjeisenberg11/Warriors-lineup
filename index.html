@@ -558,6 +558,22 @@ table.dtab tr.bn td.live{color:#fff}
   table.pbat td.n{font-family:var(--mono);font-weight:600;text-align:center;background:#F0F1F2}
   .pfoot{margin-top:6px;font-size:8.5pt;color:#444;display:flex;gap:14px}
 }
+
+/* ---------- Undo ---------- */
+.undobtn{background:#31353C;color:#fff;border:1px solid #454B54;border-radius:7px;padding:5px 11px;
+  font-size:19px;line-height:1.2;font-weight:700;flex:none}
+.undobtn[hidden]{display:none}
+.undobtn:active{opacity:.7}
+#toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));z-index:90;
+  transform:translate(-50%,24px);opacity:0;pointer-events:none;transition:transform .2s,opacity .2s;
+  display:flex;align-items:center;gap:14px;max-width:calc(100vw - 32px);width:max-content;
+  background:#23262B;color:#fff;border-radius:12px;padding:11px 12px 11px 16px;
+  box-shadow:0 8px 24px rgba(0,0,0,.28);font-size:15px;line-height:1.3}
+#toast.on{transform:translate(-50%,0);opacity:1;pointer-events:auto}
+#toast span{min-width:0}
+#toast button{flex:none;color:#FF8A95;font-weight:700;font-size:15px;padding:6px 6px}
+body.display-on #toast{display:none}
+@media print{ #toast{display:none!important} }
 </style>
 </head>
 <body>
@@ -572,6 +588,7 @@ table.dtab tr.bn td.live{color:#fff}
   <div class="gamebar">
     <select id="seasonPick" class="seasonpick" aria-label="Choose season"></select>
     <select id="gamePick" aria-label="Choose game"></select>
+    <button class="undobtn" id="undoBtn" hidden aria-label="Undo your last change" title="Undo">↶</button>
     <button class="newbtn" id="newGame">+ Game</button>
   </div>
 </div>
@@ -609,7 +626,7 @@ const FIREBASE_CONFIG = {
 try{ if("scrollRestoration" in history) history.scrollRestoration = "manual"; }catch(e){}
 
 const TEAM_ID = "warriors-k7m2q9x4";
-const BUILD  = "2026-10-11.0038";
+const BUILD  = "2026-12-01.0105";
 const SCHEMA = 1;
 
 /* ==== LOGIC:BEGIN ====  (extracted verbatim by warriors-tests.js — no DOM in here) */
@@ -1633,7 +1650,128 @@ function paintSync(){
    Each edit writes only the field it touched. Two coaches editing different
    cells in the same inning both survive; a whole-document write would have
    let the slower phone erase the faster one. */
-function commit(){ saveLocal(); render(); }
+/* ---------------- Undo ----------------
+   Every change made on this device to a game is remembered, newest last, so
+   it can be taken back. It works by comparing each game before and after a
+   change: whatever fields moved are stored with their old and new values.
+   Changes that arrive from another coach's device are never recorded — the
+   baseline is reset on every redraw — so undo only takes back your own edits.
+   Undo writes back only the fields that change touched, one field at a time
+   (the same narrow writes as any edit). A field someone else has changed since
+   is left alone. Roster edits are not undoable; removing a player clears the
+   list, because older entries could put that player back on a card.
+   The list is kept on this device across reloads, 30 entries at most. */
+const UNDO_FIELDS = ["date","opp","ha","innings","played","arch","bslots","order","out"];
+const UNDO_KEY = LS + "_undo";
+const UNDO = { stack: [], base: new Map(), roster: null, timer: null };
+try{ UNDO.stack = JSON.parse(localStorage.getItem(UNDO_KEY) || "[]") || []; }catch(e){ UNDO.stack = []; }
+function saveUndo(){ try{ localStorage.setItem(UNDO_KEY, JSON.stringify(UNDO.stack.slice(-30))); }catch(e){} }
+
+function undoFlat(g){
+  const o = {};
+  UNDO_FIELDS.forEach(k=>{ if(g[k]!==undefined && g[k]!==null) o[k] = JSON.stringify(g[k]); });
+  ["slots","actual"].forEach(m=>{
+    if(g[m]) Object.keys(g[m]).forEach(k=>{ if(g[m][k]!==undefined) o[m+"."+k] = JSON.stringify(g[m][k]); });
+  });
+  return o;
+}
+/* Baseline: what every game looks like right now. Called on every redraw, so
+   a change from another device becomes the new starting point, not an edit. */
+function undoSync(){
+  UNDO.base = new Map(S.games.map(g=>[g.id, undoFlat(g)]));
+  UNDO.roster = S.roster.map(p=>p.id);
+}
+function undoRecord(){
+  if(UNDO.roster && UNDO.roster.some(id=>!S.roster.some(p=>p.id===id))){
+    UNDO.stack = UNDO.stack.filter(e=>e.season!==SEASON);   // a player left the roster
+  }
+  let last = null;
+  S.games.forEach(g=>{
+    const was = UNDO.base.get(g.id); if(!was) return;       // a brand-new game: nothing to take back
+    const now = undoFlat(g);
+    const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter(k=>was[k]!==now[k]);
+    if(!keys.length) return;
+    const before = {}, after = {};
+    keys.forEach(k=>{ before[k] = was[k]===undefined ? null : was[k]; after[k] = now[k]===undefined ? null : now[k]; });
+    last = { season:SEASON, gid:g.id, keys, before, after, at:Date.now(), label: undoLabel(g, keys, before, after) };
+    UNDO.stack.push(last);
+  });
+  if(UNDO.stack.length > 30) UNDO.stack = UNDO.stack.slice(-30);
+  saveUndo();
+  if(last) showToast(last.label, true);
+}
+function undoLabel(g, keys, before, after){
+  const nm = id => nameOf(id);
+  const day = g.date ? " · " + fmtDate(g.date) : "";
+  if(keys.includes("out")){
+    const b = JSON.parse(before.out || "[]"), a = JSON.parse(after.out || "[]");
+    const went = a.filter(x=>!b.includes(x)), back = b.filter(x=>!a.includes(x));
+    if(went.length) return nm(went[0]) + " marked out" + day;
+    if(back.length) return nm(back[0]) + " marked in" + day;
+  }
+  if(keys.includes("arch")) return (after.arch ? "Game archived" : "Game restored") + day;
+  const cells = keys.filter(k=>/^(slots|actual)\./.test(k));
+  if(cells.length===1){
+    const [card, key] = cells[0].split(".");
+    const m = key.match(/^i(\d+)_(.+)$/);
+    if(m) return `Inning ${m[1]} ${/^BN/.test(m[2]) ? "bench" : m[2]}${card==="actual" ? " (game day)" : ""}` + day;
+  }
+  if(cells.length) return cells.length + " spots on the card" + day;
+  if(keys.includes("order")) return "Batting order" + day;
+  return "Game details" + day;
+}
+const undoNext = () => { for(let i=UNDO.stack.length-1; i>=0; i--) if(UNDO.stack[i].season===SEASON) return i; return -1; };
+const canUndo  = () => undoNext() >= 0;
+
+function undoLast(){
+  const i = undoNext(); if(i<0) return;
+  const e = UNDO.stack.splice(i,1)[0];
+  saveUndo();
+  const g = S.games.find(x=>x.id===e.gid);
+  if(!g){ showToast("That game is gone — nothing to undo"); render(); return; }
+  const now = undoFlat(g);
+  let skipped = 0;
+  e.keys.forEach(k=>{
+    const cur = now[k]===undefined ? null : now[k];
+    if(cur !== e.after[k]){ skipped++; return; }            // changed since, by someone else
+    const v = e.before[k]===null ? undefined : JSON.parse(e.before[k]);
+    const dot = k.indexOf(".");
+    if(dot > 0){
+      const m = k.slice(0,dot), key = k.slice(dot+1);
+      if(v===undefined){ if(g[m]) delete g[m][key]; }
+      else { g[m] = g[m] || {}; g[m][key] = v; }
+    } else {
+      if(v===undefined) delete g[k]; else g[k] = v;
+    }
+    writeGameField(g.id, k, v===undefined ? DELETE : v);
+  });
+  if(e.keys.includes("date")) reorderGames();
+  if(S.cur !== g.id){ S.cur = g.id; saveCur(); }             // show the game it changed
+  saveLocal(); refreshPicker(); render();
+  showToast("Undone: " + e.label + (skipped
+    ? ` — ${skipped} spot${skipped===1?" was":"s were"} changed since on another device and left as is` : ""));
+}
+
+/* A short note at the bottom after each change, with an Undo button on it.
+   It is drawn outside the page, so redraws from sync don't remove it. */
+function showToast(text, withUndo){
+  let t = document.getElementById("toast");
+  if(!t){ t = document.createElement("div"); t.id = "toast"; t.setAttribute("role","status"); document.body.appendChild(t); }
+  t.innerHTML = `<span>${esc(text)}</span>${withUndo ? `<button id="toastUndo">Undo</button>` : ""}`;
+  t.classList.add("on");
+  clearTimeout(UNDO.timer);
+  UNDO.timer = setTimeout(()=>t.classList.remove("on"), withUndo ? 6000 : 4000);
+}
+function hideToast(){ const t = document.getElementById("toast"); if(t) t.classList.remove("on"); }
+document.addEventListener("click", e=>{
+  const b = e.target.closest && e.target.closest("#toastUndo, #undoBtn");
+  if(!b) return;
+  e.stopPropagation();
+  hideToast();
+  undoLast();
+}, true);
+
+function commit(){ undoRecord(); saveLocal(); render(); }
 
 let cardMode  = "plan";       // grid: "plan" = pregame, "live" = game day
 let trendMode = "live";       // trends: what happened, or what was planned
@@ -1890,6 +2028,8 @@ function stampLine(){
 document.addEventListener("scroll", ()=>stampLine(), {passive:true, capture:true});
 
 function render(){
+  undoSync();                    // anything not changed through commit() is not an edit of yours
+  const ub = document.getElementById("undoBtn"); if(ub) ub.hidden = !canUndo();
   if(batDrag || innDrag) return; // a redraw mid-drag would drop what is held
   if(displayMode){ renderDisplay(); renderPrint(); measureChrome(); return; }
   const keep = scrollSnap();
