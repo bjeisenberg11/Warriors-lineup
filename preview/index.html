@@ -681,6 +681,14 @@ button.lrow:disabled{opacity:.5}
   text-transform:uppercase;padding:4px 10px;border-radius:999px;min-width:44px;text-align:center}
 .pill.in{background:var(--good-wash);color:var(--good)}
 .pill.out{background:var(--fog);color:var(--steel)}
+.pbtn{display:flex;align-items:center;justify-content:center;height:46px;border-radius:9px;
+  border:1px solid var(--fog);background:var(--field);color:var(--ink);font-family:var(--disp);
+  font-weight:700;font-size:18px;letter-spacing:.04em}
+.pbtn:active{opacity:.7}
+.pbtn.on{background:var(--red);border-color:var(--red);color:#fff}
+.pbtn.alt.on{background:var(--red-wash);border-color:var(--tint);color:var(--tint)}
+.pbtn:disabled{opacity:.35}
+.pbtn.ispri{opacity:1;background:transparent;border-style:dashed;color:var(--mute)}
 .lab.rowlink{display:block;text-align:left;color:var(--ink);font-size:16px;padding:0}
 .lab.rowlink:active{opacity:.6}
 .newtag{background:#E5484D;color:#fff;font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px}
@@ -809,7 +817,7 @@ const FIREBASE_CONFIG = {
 try{ if("scrollRestoration" in history) history.scrollRestoration = "manual"; }catch(e){}
 
 const TEAM_ID = "warriors-k7m2q9x4";
-const BUILD  = "2026-12-01.2335";
+const BUILD  = "2026-12-01.2345";
 const SCHEMA = 1;
 
 /* ==== LOGIC:BEGIN ====  (extracted verbatim by warriors-tests.js — no DOM in here) */
@@ -2522,12 +2530,12 @@ function viewLineup(g){
     + runChecks(planCard(g), "fairness").map(paint).join("");
 
   const outN = (g.out||[]).length;
-  const gameSub = [g.ha ? (isAway(g) ? "Away" : "Home") : "",
-    endedEarly(g) ? `${scoredInnings(g)} of ${g.innings} innings` : `${g.innings} innings`,
-    g.ha ? batsFirst(g) : ""].filter(Boolean).join(" · ");
+  /* The header already names the game, so these rows only say what's inside. */
+  const gameVal = [g.ha ? (isAway(g) ? "Away" : "Home") : "",
+    endedEarly(g) ? `${scoredInnings(g)} of ${g.innings} inn` : `${g.innings} inn`].filter(Boolean).join(" · ");
   const top = sec("", grp(
-      lrow('data-push="game"', esc(gameLabel(g)), {sub:esc(gameSub), chev:true})
-    + lrow('data-push="who"', "Who's in", {val:`${pres.length} in${outN ? ` · ${outN} out` : ""}`, chev:true})));
+      lrow('data-push="who"', "Who's in", {val:`${pres.length} in${outN ? ` · ${outN} out` : ""}`, chev:true})
+    + lrow('data-push="game"', "Game details", {val:esc(gameVal), chev:true})));
 
   return top + `
   <div class="split">
@@ -2558,7 +2566,7 @@ function viewLineup(g){
     <div class="hint">Drag the ⋯ under an inning number to move that whole inning.</div>
     <div class="rotatehint">Turn the phone sideways and the tally moves alongside the grid,
       so you can watch the counts while you set positions.</div>`),
-    {right: meta(`${pres.length} in · ${g.innings} inn`)})}
+    {})}
 
   ${sec("Checks", pad(checks || `<div class="check ok"><span class="tag">OK</span><span>Nothing to flag on this card.</span></div>`),
     {right: meta(`${cardMode==="live"?"Game day":"Pregame"} · balance from pregame`)})}
@@ -2726,16 +2734,25 @@ function viewWho(g){
 function viewPlayer(id){
   const p = S.roster.find(x=>x.id===id);
   if(!p) return sec("", grp(`<div class="empty">That player is no longer on the roster.</div>`));
-  const ps = p.pos || [];
-  const chips = ASSIGN_SLOTS.map(k=>{
-    const at = ps.indexOf(k);
-    const cls = at===0 ? "pri" : at>0 ? "sec" : "off";
-    return `<button class="pslot big ${cls}" data-slot="${p.id}|${k}">${k}</button>`;
+  /* Primary is one choice; backups are separate toggles, up to two. Stored the
+     same way as always: p.pos, primary first. */
+  const ps = p.pos || [], pri = ps[0] || null, alts = ps.slice(1);
+  const priBtns = ASSIGN_SLOTS.map(k=>
+    `<button class="pbtn ${k===pri?"on":""}" data-pri="${p.id}|${k}" aria-pressed="${k===pri}">${k}</button>`).join("");
+  const full = alts.length >= 2;
+  const altBtns = ASSIGN_SLOTS.map(k=>{
+    const on = alts.includes(k), isPri = k===pri;
+    const dis = isPri || !pri || (full && !on);
+    return `<button class="pbtn alt ${on?"on":""} ${isPri?"ispri":""}" data-alt="${p.id}|${k}" aria-pressed="${on}" ${dis?"disabled":""}>${k}</button>`;
   }).join("");
-  return sec("Positions", pad(`<div class="posgrid">${chips}</div>
-      <div class="legend"><span class="pslot pri">Primary</span><span class="pslot sec">Backup</span><span class="pslot off">Not set</span></div>`),
-      {foot:`Two or three spots each. Tap once to add, again to make it the primary, again to remove.
-        OF covers all three outfield spots. Pitcher is open to anyone and doesn\'t count toward these.`})
+  return sec("Primary position", pad(`<div class="posgrid">${priBtns}</div>`),
+      {right: pri ? `<button class="link" data-pri="${p.id}|">Clear</button>` : "",
+       foot:"Where they play most. The lineup dropdowns list them first for this spot."})
+    + sec("Also plays", pad(`<div class="posgrid">${altBtns}</div>`),
+      {right: meta(`${alts.length} of 2`),
+       foot: !pri ? "Pick a primary position first."
+         : full ? "That's two backups \u2014 tap one to remove it before adding another."
+         : "Tap to add or remove, up to two. OF covers all three outfield spots. Pitcher is open to everyone and isn't set here."})
     + sec("", grp(lrow(`data-remove="${p.id}"`, "Remove from roster", {cls:"danger"})),
       {foot:"Removing a player takes them off past games too."});
 }
@@ -3448,6 +3465,24 @@ document.addEventListener("click",e=>{
     return;
   }
   if(b.id==="syncBtn"){ tab="settings"; stack.settings=["sync"]; render(); return; }
+  if(b.dataset.pri !== undefined || b.dataset.alt !== undefined){
+    const isPri = b.dataset.pri !== undefined;
+    const [pidv, k] = (isPri ? b.dataset.pri : b.dataset.alt).split("|");
+    const pl = S.roster.find(x=>x.id===pidv); if(!pl) return;
+    const ps = (pl.pos||[]).slice();
+    let pri = ps[0] || null, alts = ps.slice(1);
+    if(isPri){
+      if(!k){ pri = null; alts = []; }                       // Clear
+      else if(k !== pri){ pri = k; alts = alts.filter(x=>x!==k); }
+    } else {
+      if(!pri || k===pri) return;
+      if(alts.includes(k)) alts = alts.filter(x=>x!==k);
+      else if(alts.length < 2) alts.push(k);
+    }
+    pl.pos = pri ? [pri, ...alts] : [];
+    commit(); writeRoster();
+    return;
+  }
   if(b.dataset.gonotes){ tab="team"; stack.team=["notes"]; markNotesRead(); render(); return; }
   if(b.dataset.tab){
     const t=b.dataset.tab;
