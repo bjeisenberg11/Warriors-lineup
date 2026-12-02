@@ -681,6 +681,9 @@ button.lrow:disabled{opacity:.5}
   text-transform:uppercase;padding:4px 10px;border-radius:999px;min-width:44px;text-align:center}
 .pill.in{background:var(--good-wash);color:var(--good)}
 .pill.out{background:var(--fog);color:var(--steel)}
+.lab.rowlink{display:block;text-align:left;color:var(--ink);font-size:16px;padding:0}
+.lab.rowlink:active{opacity:.6}
+.newtag{background:#E5484D;color:#fff;font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px}
 .minibtn{flex:none;font-size:15px;font-weight:600;color:var(--tint);padding:6px 4px}
 .minibtn + .minibtn{margin-left:8px}
 .minibtn:active{opacity:.55}
@@ -806,7 +809,7 @@ const FIREBASE_CONFIG = {
 try{ if("scrollRestoration" in history) history.scrollRestoration = "manual"; }catch(e){}
 
 const TEAM_ID = "warriors-k7m2q9x4";
-const BUILD  = "2026-12-01.0105";
+const BUILD  = "2026-12-01.2335";
 const SCHEMA = 1;
 
 /* ==== LOGIC:BEGIN ====  (extracted verbatim by warriors-tests.js — no DOM in here) */
@@ -2205,11 +2208,11 @@ document.addEventListener("scroll", ()=>stampLine(), {passive:true, capture:true
    your place, tapping the tab you are on goes back to its top screen. Only
    layout and navigation live here; every edit still goes through the same
    mutations and the same field-level writes as before. */
-const TAB_LABEL = { lineup:"Lineup", bat:"Batting", trends:"Trends", notes:"Notes", settings:"Settings" };
-let stack = { lineup:[], bat:[], trends:[], notes:[], settings:[] };
+const TAB_LABEL = { lineup:"Lineup", bat:"Batting", trends:"Trends", team:"Team", settings:"Settings" };
+let stack = { lineup:[], bat:[], trends:[], team:[], settings:[] };
 const cur = () => { const s = stack[tab] || []; return s[s.length-1] || null; };
 const viewKey = () => tab + "/" + (cur() || "");
-function push(s){ stack[tab].push(s); render(); }
+function push(s){ stack[tab].push(s); if(s==="notes") markNotesRead(); render(); }
 function pop(){ stack[tab].pop(); render(); }
 /* Back to a tab's top screen, e.g. after starting a new game. */
 function goRoot(t){ stack[tab] = []; tab = t; stack[t] = []; }
@@ -2217,14 +2220,14 @@ let editing = { players:false, callups:false };
 
 const SUB_TITLE = s => !s ? "" : s==="games" ? "Games" : s==="game" ? "Game details"
   : s==="who" ? "Who's in" : s==="import" ? "Import a game" : s==="sync" ? "Sync"
-  : s==="name" ? "Your name" : s.startsWith("player:") ? (nameOf(s.slice(7)) || "Player") : "";
+  : s==="name" ? "Your name" : s==="notes" ? "Notes" : s.startsWith("player:") ? (nameOf(s.slice(7)) || "Player") : "";
 
 const SVG = p => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 const ICON = {
   lineup:   SVG('<path d="M12 3.5 20.5 12 12 20.5 3.5 12z"/><circle cx="12" cy="12" r="1.7"/>'),
   bat:      SVG('<path d="M9.5 6.5h10M9.5 12h10M9.5 17.5h10"/><path d="M4.5 5.2v2.6M3.6 10.8h1.6l-1.6 2.4h1.7M3.7 16.3h1.5l-.8 1 .8 1.2H3.7"/>'),
   trends:   SVG('<path d="M5 20V11"/><path d="M12 20V5"/><path d="M19 20v-7"/>'),
-  notes:    SVG('<path d="M4.5 5.5h15v10h-9l-4.5 3.8V15.5h-1.5z"/>'),
+  team:     SVG('<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.4-3.3 2.6-5.2 5.5-5.2s5.1 1.9 5.5 5.2"/><path d="M15.5 5.6a3 3 0 0 1 0 5.8"/><path d="M17.2 14.6c2 .6 3.1 2.3 3.3 4.9"/>'),
   settings: SVG('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/>'),
   back:     SVG('<path d="M15 5l-7 7 7 7"/>'),
   chev:     SVG('<path d="M9 5l7 7-7 7"/>'),
@@ -2271,7 +2274,7 @@ function renderTop(){
       ${ICON.down}</button>`;
   } else {
     inner = `<div class="gamebtn static"><img class="crest" src="${CREST()}" alt="">
-      <span class="gt"><small>Deerfield 9U Gray Warriors</small><b>${TAB_LABEL[tab]}</b></span></div>`;
+      <span class="gt"><small>${tab==="team" ? esc(seasonName()) + " \u00b7 Deerfield 9U" : "Deerfield 9U Gray Warriors"}</small><b>${TAB_LABEL[tab]}</b></span></div>`;
   }
   /* The old header always showed the connection state. Now it only speaks up
      when something is wrong; the full status lives under Settings. */
@@ -2289,7 +2292,7 @@ function renderTabs(){
   const e = g0 ? (errCount(planCard(g0),"integrity")
              + (hasActual(g0) ? errCount(effCard(g0),"integrity") : 0)) : 0;
   const setN = (SYNC.mode==="error" ? 1 : 0) + (UPD.state==="newer" ? 1 : 0);
-  const items = [["lineup", e], ["bat", 0], ["trends", 0], ["notes", unreadNotes()], ["settings", setN]];
+  const items = [["lineup", e], ["bat", 0], ["trends", 0], ["team", unreadNotes()], ["settings", setN]];
   const el = document.getElementById("tabs"); if(!el) return;
   el.innerHTML = items.map(([k,b]) =>
     `<button data-tab="${k}" aria-current="${k===tab ? "page" : "false"}">${ICON[k]}<span>${TAB_LABEL[k]}</span>${
@@ -2305,9 +2308,9 @@ function render(){
   const g = game(), s = cur();
   const v = document.getElementById("view");
   if(s) v.innerHTML = viewSub(s, g);
-  else if(!g && tab!=="notes" && tab!=="settings") v.innerHTML = viewNoGame();
+  else if(!g && tab!=="team" && tab!=="settings") v.innerHTML = viewNoGame();
   else v.innerHTML = ({
-    lineup:viewLineup, bat:viewBat, trends:viewTrends, notes:viewNotes, settings:viewSettings
+    lineup:viewLineup, bat:viewBat, trends:viewTrends, team:viewTeam, settings:viewSettings
   }[tab])(g) + (tab==="lineup" ? viewSplit() : "");
   drawnTab = viewKey();
   measureChrome();                                // keeps --scroll-h current for the tally
@@ -2323,6 +2326,8 @@ function viewSub(s, g){
   if(s==="import") return viewImport();
   if(s==="sync")   return viewSync();
   if(s==="name")   return viewName();
+  if(s==="notes")  return viewNotes();
+  if(s.startsWith("player:")) return viewPlayer(s.slice(7));
   if(!g) return viewNoGame();
   if(s==="game")   return viewGameDetails(g);
   if(s==="who")    return viewWho(g);
@@ -2481,7 +2486,7 @@ function viewLineup(g){
   const bench = benchRows + unRow + legacyRow;
 
   const unread = unreadNotes();
-  const noteFlag = unread ? `<button class="check note-flag" data-tab="notes">
+  const noteFlag = unread ? `<button class="check note-flag" data-gonotes="1">
       <span class="tag">${unread} NEW</span>
       <span>${unread===1?"A note you haven't read":"Notes you haven't read"}. Tap to open.</span>
     </button>` : "";
@@ -2686,9 +2691,7 @@ function posBySlotHTML(){
   }).join("");
 }
 
-/* --- Who\'s In ---
-   One list, two modes. Normally a tap marks a player in or out for this game;
-   Edit turns the same list into the roster, where a tap opens the player. */
+/* --- Who\'s In: this game only. The season roster lives on the Team tab. --- */
 function viewWho(g){
   const out=g.out||[];
   const mine = rosterFor(g);
@@ -2700,9 +2703,6 @@ function viewWho(g){
       <span class="lab ${isOut?"dim":""}">${esc(p.name)}${isCallup(p)?` <b class="cutag">CU</b>`:""}</span>
       <span class="pill ${isOut?"out":"in"}">${isOut?"Out":"In"}</span></button>`;
   }).join("");
-  const roster = regulars().map(p=>lrow(`data-push="player:${p.id}"`, esc(p.name),
-      {sub:(p.pos||[]).length ? (p.pos||[]).join(" · ") : "No positions set", chev:true})).join("")
-    + lrow('data-add="player"', "+ Add player", {cls:"add"});
   const cuRows = editing.callups
     ? cu.map(p=>`<div class="lrow"><span class="lab">${esc(p.name)}</span>
         <button class="minibtn" data-remove="${p.id}">Remove</button></div>`).join("")
@@ -2710,12 +2710,11 @@ function viewWho(g){
     : (cu.length ? cu.map(p=>`<div class="lrow"><span class="lab">${esc(p.name)} <b class="cutag">CU</b></span>
         <span class="val">This game only</span></div>`).join("")
       : `<div class="empty">None for this game.</div>`);
-  return sec("Players", grp(editing.players ? roster : (att || `<div class="empty">Nobody on the roster yet.</div>`)),
-      {right: editBtn("players"),
-       foot: editing.players
-         ? "Tap a player to set their positions or take them off the roster."
-         : `${n} playing · ${out.length} out · ${Math.max(0,n-FIELD_N)} on the bench each inning.
-            Marking a player out clears them from every inning and drops them from the batting order.`})
+  return sec("Players", grp(att || `<div class="empty">Nobody on the roster yet.</div>`),
+      {right: meta(`${n} in`),
+       foot: `${n} playing \u00b7 ${out.length} out \u00b7 ${Math.max(0,n-FIELD_N)} on the bench each inning.
+         Marking a player out clears them from every inning and drops them from the batting order \u2014
+         Undo at the top puts them back. Add or change players on the Team tab.`})
     + sec("Call-ups", grp(cuRows),
       {right: editBtn("callups"),
        foot: `A guest filling in for this game. They can be placed anywhere on the card and they bat,
@@ -2739,6 +2738,26 @@ function viewPlayer(id){
         OF covers all three outfield spots. Pitcher is open to anyone and doesn\'t count toward these.`})
     + sec("", grp(lrow(`data-remove="${p.id}"`, "Remove from roster", {cls:"danger"})),
       {foot:"Removing a player takes them off past games too."});
+}
+
+/* --- Team: the season's roster, and the coaches' notes --- */
+function viewTeam(){
+  const unread = unreadNotes(), total = (S.notes||[]).length;
+  const notes = sec("Notes", grp(lrow('data-push="notes"', "Coach notes",
+      {val: unread ? `<b class="newtag">${unread} new</b>` : (total ? String(total) : ""), chev:true})),
+    {foot: "Shared between the coaches. New ones also show on the Lineup tab and as a red badge on Team."});
+  const players = regulars();
+  const rows = players.map(p=>editing.players
+      ? `<div class="lrow"><button class="lab rowlink" data-push="player:${p.id}">${esc(p.name)}<small>${
+          (p.pos||[]).length ? (p.pos||[]).join(" \u00b7 ") : "No positions set"}</small></button>
+         <button class="minibtn" data-remove="${p.id}">Remove</button></div>`
+      : lrow(`data-push="player:${p.id}"`, esc(p.name),
+          {sub:(p.pos||[]).length ? (p.pos||[]).join(" \u00b7 ") : "No positions set", chev:true})).join("")
+    + (editing.players || !players.length ? lrow('data-add="player"', "+ Add player", {cls:"add"}) : "");
+  return notes + sec("Roster \u00b7 " + esc(seasonName()), grp(rows || `<div class="empty">No players yet.</div>`),
+      {right: editBtn("players"),
+       foot: `Tap a player to set their positions. Primary first; OF covers all three outfield spots.
+         Call-ups are added per game under Lineup \u2192 Who's in.`});
 }
 
 /* --- Batting --- */
@@ -3429,6 +3448,7 @@ document.addEventListener("click",e=>{
     return;
   }
   if(b.id==="syncBtn"){ tab="settings"; stack.settings=["sync"]; render(); return; }
+  if(b.dataset.gonotes){ tab="team"; stack.team=["notes"]; markNotesRead(); render(); return; }
   if(b.dataset.tab){
     const t=b.dataset.tab;
     // Tapping the tab you're on goes back to its top screen, then to the top of it.
@@ -3858,7 +3878,7 @@ function subscribeSeason(){
     if(stale()) return;
     S.notes = snap.docs.map(d=>Object.assign({id:d.id}, d.data()));
     saveLocal();
-    if(tab==="notes" || unreadNotes()) render();
+    if(tab==="team" || unreadNotes()) render();
   }, err=>setSync("error","notes read failed", err)));
 }
 
