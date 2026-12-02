@@ -720,6 +720,15 @@ button.lrow:disabled{opacity:.5}
 .legend{display:flex;align-items:center;gap:6px;margin-top:14px}
 .legend .pslot{display:inline-block;height:auto;font-size:11px;padding:3px 8px;line-height:1.3}
 
+/* Inning drag: the held column lifts and follows the finger, the rest slide */
+[data-inncol].innmove{transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+[data-inncol].dragsrc{opacity:1;position:relative;z-index:1;background:var(--card);
+  box-shadow:7px 0 10px -7px rgba(0,0,0,.35),-7px 0 10px -7px rgba(0,0,0,.35)}
+th.inhead.dragsrc{background:var(--card)}
+th.inhead.dragsrc .n{color:var(--red)}
+[data-inncol].innsettle{transition:transform .18s ease-out}
+@media (prefers-reduced-motion:reduce){ [data-inncol].innmove{transition:none} }
+
 /* Add sheet */
 .sheeth{font-family:var(--disp);font-weight:700;font-size:19px;letter-spacing:.05em;
   text-transform:uppercase;margin:2px 0 12px}
@@ -817,7 +826,7 @@ const FIREBASE_CONFIG = {
 try{ if("scrollRestoration" in history) history.scrollRestoration = "manual"; }catch(e){}
 
 const TEAM_ID = "warriors-k7m2q9x4";
-const BUILD  = "2026-12-01.2345";
+const BUILD  = "2026-12-02.0745";
 const SCHEMA = 1;
 
 /* ==== LOGIC:BEGIN ====  (extracted verbatim by warriors-tests.js — no DOM in here) */
@@ -2803,52 +2812,79 @@ function viewBat(g){
 }
 
 /* --- Inning drag ---
-   Columns are not moved in the DOM while dragging: a table column lives across
-   every row, so shifting it mid-drag means touching a hundred cells. Instead
-   the source column dims, the drop position highlights, and the data is
-   rewritten once on release. Auto-scrolls when the grid is wider than the
-   screen so an inning can reach the far end. */
+   The held inning follows your finger and the other innings slide aside to
+   show where it will land, like moving apps on a home screen. Nothing moves in
+   the DOM while dragging: each column's cells get a sideways transform, and
+   the card is rewritten once on release, after the held column settles into
+   its spot. Auto-scrolls when the grid is wider than the screen so an inning
+   can reach the far end. */
 let innDrag = null;
+const innReduce = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+function innClear(d){
+  Object.values(d.cols).forEach(list=>list.forEach(el=>{
+    el.style.transform = ""; el.classList.remove("dragsrc","innmove","innsettle");
+  }));
+}
+/* Where every column sits for the current drop position. */
 function paintInnDrag(){
-  const d = innDrag;
-  document.querySelectorAll("[data-inncol]").forEach(el=>{
-    const i = +el.dataset.inncol;
-    el.classList.toggle("dragsrc", !!d && i === d.from);
-    el.classList.toggle("dragdst", !!d && i === d.to && d.to !== d.from);
+  const d = innDrag; if(!d) return;
+  const seq = moveInList(d.order, d.from, d.order.indexOf(d.to)) || d.order;
+  d.order.forEach((i, at)=>{
+    if(i === d.from) return;
+    const shift = d.slots[seq.indexOf(i)] - d.slots[at];
+    (d.cols[i]||[]).forEach(el=>{ el.style.transform = shift ? `translateX(${shift}px)` : ""; });
   });
+}
+function paintHeld(){
+  const d = innDrag; if(!d) return;
+  (d.cols[d.from]||[]).forEach(el=>{ el.style.transform = `translateX(${d.dx}px)`; });
 }
 
 function innDragStart(e){
   const grip = e.target.closest("[data-inngrip]");
   if(!grip) return;
   e.preventDefault();
-  innDrag = { from:+grip.dataset.inngrip, to:+grip.dataset.inngrip };
+  const heads = [...document.querySelectorAll("[data-innhead]")];
+  if(!heads.length) return;
+  const cols = {};
+  document.querySelectorAll("[data-inncol]").forEach(el=>{
+    (cols[el.dataset.inncol] = cols[el.dataset.inncol] || []).push(el);
+  });
+  const from = +grip.dataset.inngrip;
+  const box = grip.closest(".gridscroll");
+  innDrag = {
+    from, to:from, cols, box, table: heads[0].closest("table"),
+    order: heads.map(h=>+h.dataset.innhead),
+    slots: heads.map(h=>h.offsetLeft), widths: heads.map(h=>h.offsetWidth),
+    x0: e.clientX, s0: box ? box.scrollLeft : 0, dx: 0
+  };
+  Object.entries(cols).forEach(([i,list])=>list.forEach(el=>
+    el.classList.add(+i===from ? "dragsrc" : "innmove")));
   document.body.classList.add("inndrag");
   try{ grip.setPointerCapture(e.pointerId); }catch(err){}
-  paintInnDrag();
+  if(navigator.vibrate) navigator.vibrate(8);
 }
 
 function innDragMove(e){
   const d = innDrag; if(!d) return;
   e.preventDefault();
-  const heads = [...document.querySelectorAll("[data-innhead]")];
-  if(!heads.length) return;
-
   // keep the grid moving when the finger reaches an edge
-  const box = heads[0].closest(".gridscroll");
-  if(box){
-    const r = box.getBoundingClientRect();
-    if(e.clientX < r.left + 36)      box.scrollLeft -= 12;
-    else if(e.clientX > r.right - 36) box.scrollLeft += 12;
+  if(d.box){
+    const r = d.box.getBoundingClientRect();
+    if(e.clientX < r.left + 36)       d.box.scrollLeft -= 12;
+    else if(e.clientX > r.right - 36) d.box.scrollLeft += 12;
   }
-
-  let to = d.to;
-  for(const h of heads){
-    const r = h.getBoundingClientRect();
-    if(e.clientX >= r.left && e.clientX <= r.right){ to = +h.dataset.innhead; break; }
-    if(e.clientX < r.left){ to = +h.dataset.innhead; break; }   // past the left edge
-  }
+  d.dx = e.clientX - d.x0 + ((d.box ? d.box.scrollLeft : 0) - d.s0);
+  // keep the held column within the innings
+  const at = d.order.indexOf(d.from);
+  d.dx = Math.max(d.slots[0] - d.slots[at], Math.min(d.slots[d.slots.length-1] - d.slots[at], d.dx));
+  paintHeld();
+  // the slot under the middle of the held column is where it would land
+  const mid = d.slots[at] + d.dx + d.widths[at]/2;
+  let p = d.slots.findIndex((l,k)=> mid < l + d.widths[k]);
+  if(p < 0) p = d.slots.length - 1;
+  const to = d.order[p];
   if(to !== d.to){
     d.to = to; paintInnDrag();
     if(navigator.vibrate) navigator.vibrate(8);
@@ -2858,9 +2894,16 @@ function innDragMove(e){
 function innDragEnd(){
   const d = innDrag; if(!d) return;
   innDrag = null;
-  document.body.classList.remove("inndrag");
-  if(d.from !== d.to) moveInning(d.from, d.to);
-  else { paintInnDrag(); }
+  const finish = () => {
+    document.body.classList.remove("inndrag");
+    innClear(d);
+    if(d.from !== d.to) moveInning(d.from, d.to);
+  };
+  if(innReduce()){ finish(); return; }
+  // let the held column glide into its spot before the card is rewritten
+  const settle = d.slots[d.order.indexOf(d.to)] - d.slots[d.order.indexOf(d.from)];
+  (d.cols[d.from]||[]).forEach(el=>{ el.classList.add("innsettle"); el.style.transform = settle ? `translateX(${settle}px)` : ""; });
+  setTimeout(finish, 190);
 }
 
 document.addEventListener("pointerdown", innDragStart);
