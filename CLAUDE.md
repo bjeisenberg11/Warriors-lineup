@@ -6,13 +6,17 @@ A lineup app for the **Deerfield 9U Gray Warriors** youth baseball team. Coaches
 
 The whole app is **one file, `index.html`** (~3,300 lines of inline HTML, CSS and vanilla JS). There's no build step, framework, package.json or server code. The other files are static assets: icons (`favicon.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`) and `site.webmanifest`.
 
-### Main features (tabs)
-- **Lineup**: the inning × position grid (P, C, 1B, 2B, 3B, SS, LF, CF, RF plus bench rows). It runs checks on the card: SHORT (fewer than 9 players), OUT (an absent player is still on the card), duplicates, HOLE (empty position), unplaced players, and fairness warnings. The tab badge counts integrity errors.
-- **Who's In**: mark players absent for a game.
-- **Batting**: the batting order. It can be copied forward from an earlier game (`mergeOrder`).
-- **Trends**: season totals for infield, outfield and bench per player, from the plan or from what actually happened.
-- **Notes**: a shared thread between coaches. It shows an unread badge.
-- **Game**: date, opponent, home/away, innings, sync status and log, update check, CSV export, archive and restore.
+### Main features (bottom tab bar, since build 2026-12-04.2310)
+Each tab keeps its own stack of screens (`stack`, `push`, `pop`); tapping the current tab returns to its top screen. The header title opens **Games** (switch season or game, new game, new season, import, archive/restore).
+- **Lineup**: rows for **Who's in** (in/out and call-ups for this game) and **Game details** (date, opponent, innings, home/away, copy, archive), then the inning × position grid (P, C, 1B, 2B, 3B, SS, LF, CF, RF plus bench rows) with checks: SHORT, OUT, duplicates, HOLE, unplaced, fairness. Badge counts integrity errors. Innings drag sideways with a sliding animation. Game Day display and Print are here.
+- **Batting**: the batting order, copyable from an earlier game (`mergeOrder`).
+- **Trends**: season totals per player, plus the season CSV export.
+- **Team**: Coach notes (opens the shared thread; unread badge on the tab) and the season roster with Edit / Done, + Add player, and a player screen for primary position and up to two backups.
+- **Settings**: name on notes, sync status and diagnostics, About (Version, Check for update).
+- **Undo** (`undoRecord`/`undoLast`): every game edit made on this device is recorded (old and new value of each touched field) and can be reversed from the header button or the toast; it writes back field by field and skips fields another device changed since. Kept in localStorage (`<LS>_undo`), 30 entries. Roster edits are not undoable.
+- Light and dark mode follow the device (`prefers-color-scheme`); print stays light.
+- `preview/index.html` is a copy used to trial design changes at `/preview/` against the same data (asset paths use `../`).
+- Earlier versions: branch `pre-redesign-backup` (original design) and `pre-redesign-with-undo` (original design plus undo).
 
 ### Domain concepts worth knowing
 - **Position assignments**: each regular player has 2–3 allowed spots, primary first (`p.pos`). LF, CF and RF collapse to a single `"OF"` assignment. Anyone can play P and the bench (`eligible`, `openSlot`).
