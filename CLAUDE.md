@@ -1,5 +1,12 @@
 # CLAUDE.md
 
+## Start here every session
+1. Read `docs/handoff.md` (where things stand right now) and skim `docs/roadmap.md` (what's next, what's been ruled out).
+2. Do the work.
+3. Before you finish: bump `BUILD`, rewrite `docs/handoff.md`, update `docs/roadmap.md` if anything was decided, push to `main`, and tell the owner the new `BUILD`. The `release` skill (`.claude/skills/release/SKILL.md`) has the exact steps.
+
+The owner works only from his phone. Anything you ask him to do himself must be doable in a phone browser or the GitHub app — no terminal, no laptop.
+
 ## What this is
 
 A lineup app for the **Deerfield 9U Gray Warriors** youth baseball team. Coaches use it to plan who plays which position each inning, track bench time and fairness across the season, set batting orders, and share notes. It works on phones and on an iPad on the fence during games.
